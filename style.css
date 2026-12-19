@@ -220,7 +220,7 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
   color: var(--red);
   box-shadow: 0 0 0 3px var(--red-soft);
 }
-.btn-list { flex: 0 0 auto; }
+.btn-list, .btn-sound { flex: 0 0 auto; }
 
 /* ---------- 盤まわりの配置 ---------- */
 
@@ -734,7 +734,7 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
 @media (max-width: 380px) {
   .title { font-size: 20px; padding-right: 8px; }
   .prob-name { font-size: 15px; }
-  .btn-list { padding: 0 10px; }
+  .btn-list, .btn-sound { padding: 0 10px; }
   .btn { font-size: 14px; }
 }
 
