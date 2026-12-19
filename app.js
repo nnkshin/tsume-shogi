@@ -47,6 +47,77 @@
     }
   };
 
+  /* ---------- 駒音（Web Audio で合成。音声ファイルは使わない） ---------- */
+
+  var snd = {
+    on: store.get('sound') !== false,
+    ctx: null,
+    bufs: null,
+    // 最初のタップ・キー操作で音を出せる状態にする（ブラウザの自動再生制限のため）
+    unlock: function () {
+      if (!snd.on) return;
+      try {
+        if (!snd.ctx) {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          snd.ctx = new AC();
+          snd.bufs = [0, 1, 2].map(function (i) { return snd.make(i); });
+        }
+        if (snd.ctx.state === 'suspended') snd.ctx.resume();
+      } catch (e) { snd.ctx = null; }
+    },
+    // 「パチッ」: 高めの短い打撃音＋盤の低い響き。少しずつ変えた3種を用意して単調さを避ける
+    make: function (v) {
+      var ctx = snd.ctx, rate = ctx.sampleRate;
+      var len = Math.floor(rate * 0.16);
+      var buf = ctx.createBuffer(1, len, rate);
+      var d = buf.getChannelData(0);
+      var seed = 12345 + v * 977;
+      function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647 * 2 - 1; }
+      var f1 = 1850 + v * 140, f2 = 3300 + v * 210, fLow = 190 - v * 12;
+      var lp = 0, prev = 0;
+      for (var i = 0; i < len; i++) {
+        var t = i / rate;
+        var n = rnd();
+        lp += 0.55 * (n - lp);             // ノイズを少し丸める
+        var hi = lp - prev; prev = lp;     // 高域だけ残す
+        var click = hi * Math.exp(-t / 0.0045) * 1.6;
+        var tone = (Math.sin(2 * Math.PI * f1 * t) * 0.55 + Math.sin(2 * Math.PI * f2 * t) * 0.3) * Math.exp(-t / 0.012);
+        var body = Math.sin(2 * Math.PI * fLow * t) * Math.exp(-t / 0.035) * 0.75;
+        var attack = Math.min(1, t / 0.0006);
+        d[i] = (click + tone * 0.5 + body) * attack;
+      }
+      var peak = 0;
+      for (var j = 0; j < len; j++) peak = Math.max(peak, Math.abs(d[j]));
+      if (peak > 0) for (var k = 0; k < len; k++) d[k] *= 0.85 / peak;  // 音割れしないように揃える
+      return buf;
+    },
+    play: function () {
+      if (!snd.on || !snd.ctx || !snd.bufs) return;
+      try {
+        var src = snd.ctx.createBufferSource();
+        src.buffer = snd.bufs[Math.floor(Math.random() * snd.bufs.length)];
+        src.playbackRate.value = 0.96 + Math.random() * 0.08;
+        var g = snd.ctx.createGain();
+        g.gain.value = 0.9;
+        src.connect(g); g.connect(snd.ctx.destination);
+        src.start();
+      } catch (e) { /* 音が出なくても遊べる */ }
+    },
+    toggle: function () {
+      snd.on = !snd.on;
+      store.set('sound', snd.on);
+      if (snd.on) { snd.unlock(); snd.play(); }
+      snd.label();
+    },
+    label: function () {
+      var b = $('btnSound');
+      if (!b) return;
+      b.textContent = snd.on ? '駒音 あり' : '駒音 なし';
+      b.setAttribute('aria-pressed', snd.on ? 'true' : 'false');
+    }
+  };
+
   /* ---------- 問題の並び ---------- */
 
   var LIST = [];     // { p, no, group }  手数別→大道詰将棋の順
@@ -184,6 +255,7 @@
     var pos = S.makeMove(last.pos, move);
     G.hist.push({ pos: pos, move: move, kif: kif });
     G.arrive = move.to;
+    snd.play();
   }
 
   function truncate(n) {
@@ -442,6 +514,7 @@
     if (i < 0) i = 0;
     if (i > max) i = max;
     G.arrive = (i === a.i + 1) ? a.steps[i].move.to : -1;
+    if (i === a.i + 1) snd.play();
     a.i = i;
     render();
   }
@@ -971,6 +1044,10 @@
     $('btnAnsAuto').addEventListener('click', answerToggleAuto);
     $('btnAnsClose').addEventListener('click', closeAnswer);
     $('btnList').addEventListener('click', openDrawer);
+    if ($('btnSound')) $('btnSound').addEventListener('click', snd.toggle);
+    snd.label();
+    document.addEventListener('pointerdown', snd.unlock, true);
+    document.addEventListener('keydown', snd.unlock, true);
     $('btnDrawerClose').addEventListener('click', closeDrawer);
     $('drawerBack').addEventListener('click', closeDrawer);
     $('drawer').addEventListener('keydown', trapFocus);
