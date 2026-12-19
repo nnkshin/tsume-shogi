@@ -74,6 +74,10 @@
       return window.TSUME_SOUNDS && window.TSUME_SOUNDS.komori1 ? 'komori' : 'kaya';
     })(),
     loading: {},
+    vol: (function () {
+      var v = store.get('volume');
+      return typeof v === 'number' && v >= 0 && v <= 100 ? v : 80;
+    })(),
     ctx: null,
     bufs: {},
     // 最初のタップ・キー操作で音を出せる状態にする（ブラウザの自動再生制限のため）
@@ -172,7 +176,7 @@
       return snd.finish(buf);
     },
     play: function () {
-      if (snd.type === 'off' || !snd.ctx) return;
+      if (snd.type === 'off' || !snd.ctx || snd.vol <= 0) return;
       try {
         var list = snd.buffers(snd.type);
         if (!list) { snd.pending = snd.type; return; }  // 読み込み中なら終わりしだい鳴らす
@@ -180,7 +184,7 @@
         src.buffer = list[Math.floor(Math.random() * list.length)];
         src.playbackRate.value = 0.97 + Math.random() * 0.06;
         var g = snd.ctx.createGain();
-        g.gain.value = 0.9;
+        g.gain.value = 1.1 * Math.pow(snd.vol / 100, 1.6);  // 耳の感じ方に合わせて小さい側を細かく
         src.connect(g); g.connect(snd.ctx.destination);
         src.start();
       } catch (e) { /* 音が出なくても遊べる */ }
@@ -191,7 +195,35 @@
       store.set('soundChoice', snd.type);
       if (snd.type !== 'off') { snd.unlock(); snd.play(); }  // 選んだ音を試しに鳴らす
     },
+    setVol: function (play) {
+      var r = $('volSound');
+      snd.vol = Number(r.value);
+      store.set('volume', snd.vol);
+      $('volOut').textContent = String(snd.vol);
+      if (play && snd.type !== 'off') { snd.unlock(); snd.play(); }
+    },
+    open: function (show) {
+      var panel = $('soundPanel'), btn = $('btnSound');
+      if (!panel || !btn) return;
+      panel.hidden = !show;
+      btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    },
     setup: function () {
+      var btn = $('btnSound'), r = $('volSound');
+      if (btn) {
+        btn.addEventListener('click', function (ev) { ev.stopPropagation(); snd.open($('soundPanel').hidden); });
+        $('soundPanel').addEventListener('click', function (ev) { ev.stopPropagation(); });
+        document.addEventListener('click', function () { snd.open(false); });
+        document.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Escape' && !$('soundPanel').hidden) { snd.open(false); btn.focus(); }
+        });
+      }
+      if (r) {
+        r.value = String(snd.vol);
+        $('volOut').textContent = String(snd.vol);
+        r.addEventListener('input', function () { snd.setVol(false); });
+        r.addEventListener('change', function () { snd.setVol(true); });  // 指を離したら試しに鳴らす
+      }
       var sel = $('selSound');
       if (!sel) return;
       sel.innerHTML = SOUNDS.filter(function (x) {
@@ -317,7 +349,9 @@
 
   function legalMoves() {
     if (G.legalAt !== G.hist.length || !G.legal) {
-      G.legal = S.legalMoves(curPos());
+      var pos = curPos();
+      // 攻め方（先手）は王手になる手しか指せない。玉方の手は自動なので全合法手
+      G.legal = pos.turn === 0 ? S.checkMoves(pos) : S.legalMoves(pos);
       G.legalAt = G.hist.length;
     }
     return G.legal;
@@ -665,17 +699,28 @@
     }
     var p = pos.board[sq];
     if (p && p.side === 0) {
-      G.sel = (G.sel && G.sel.sq === sq) ? null : { sq: sq };
+      if (G.sel && G.sel.sq === sq) G.sel = null;
+      else if (hasCheck({ sq: sq })) { G.sel = { sq: sq }; introOrContinue(); }
+      else { G.sel = null; setMsg('', 'その' + NAME[p.type] + 'では王手をかけられません。'); }
     } else {
       G.sel = null;
     }
     render();
   }
 
+  // 選んだ駒（盤上の升か持駒）で王手をかける手があるか
+  function hasCheck(sel) {
+    return legalMoves().some(function (m) {
+      return sel.hand ? (isDrop(m) && m.piece === sel.hand) : (!isDrop(m) && m.from === sel.sq);
+    });
+  }
+
   function onHand(piece) {
     if (G.promo) G.promo = null;
     if (!canPlay()) return;
-    G.sel = (G.sel && G.sel.hand === piece) ? null : { hand: piece };
+    if (G.sel && G.sel.hand === piece) G.sel = null;
+    else if (hasCheck({ hand: piece })) { G.sel = { hand: piece }; introOrContinue(); }
+    else { G.sel = null; setMsg('', '持駒の' + NAME[piece] + 'を打って王手をかける場所がありません。'); }
     render();
   }
 
