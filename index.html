@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>詰将棋</title>
-<meta name="claude:search" content="ブラウザで遊べる詰将棋です。1手詰・3手詰・5手詰の問題と大道詰将棋（香歩問題）を、榧の木目の盤の上で解きます。駒をタップして移動先を選ぶだけで指せます。ヒントと解答の再生、駒音、解いた問題の記録が付いています。">
+<meta name="claude:search" content="ブラウザで遊べる詰将棋です。1手詰・3手詰・5手詰の問題と大道詰将棋（香歩問題）を、榧の木目の盤の上で解きます。駒をタップして移動先を選ぶだけで指せます。ヒントと解答の再生、駒音（音色・音量）、解いた問題の記録が付いています。">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@500;700;800&amp;display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -14,7 +14,13 @@
   <header class="top">
     <h1 class="title">詰将棋</h1>
     <div class="prob" id="probLabel" aria-live="polite"></div>
-    <select class="btn btn-sound" id="selSound" aria-label="駒音"><option value="kaya">駒音：榧盤</option></select>
+    <div class="sound-wrap">
+      <button type="button" class="btn btn-sound" id="btnSound" aria-expanded="false" aria-controls="soundPanel">駒音</button>
+      <div class="sound-panel" id="soundPanel" hidden>
+        <label class="sp-row"><span>音</span><select id="selSound"><option value="komori">駒音：駒パチン（録音）</option></select></label>
+        <label class="sp-row"><span>音量</span><input type="range" id="volSound" min="0" max="100" step="5" value="80"><output id="volOut">80</output></label>
+      </div>
+    </div>
     <button type="button" class="btn btn-list" id="btnList" aria-haspopup="dialog">問題一覧</button>
   </header>
 
