@@ -49,72 +49,131 @@
 
   /* ---------- 駒音（Web Audio で合成。音声ファイルは使わない） ---------- */
 
+  // 木の駒が盤に当たる音を「打撃のノイズ＋減衰する共鳴（モード）の重ね合わせ」で作る。
+  // modes: [周波数Hz, 減衰の時定数s, 強さ]。click: 打った瞬間の「カチ」の長さs と強さ。
+  var SOUNDS = [
+    { id: 'kaya', label: '榧盤', len: 0.42, click: [0.0025, 0.9], hp: 0.35,
+      modes: [[2250, 0.016, 0.55], [3350, 0.011, 0.35], [1380, 0.028, 0.5], [760, 0.045, 0.4],
+              [420, 0.07, 0.3], [185, 0.13, 0.65], [98, 0.18, 0.35]] },
+    { id: 'table', label: '卓上盤', len: 0.22, click: [0.0018, 0.8], hp: 0.5,
+      modes: [[2750, 0.011, 0.6], [4300, 0.007, 0.35], [1750, 0.018, 0.45], [980, 0.026, 0.3], [330, 0.045, 0.3]] },
+    { id: 'strong', label: '強め', len: 0.5, click: [0.003, 1.1], hp: 0.3,
+      modes: [[2950, 0.035, 0.5], [1950, 0.032, 0.45], [5100, 0.014, 0.3], [1150, 0.04, 0.35],
+              [240, 0.11, 0.55], [120, 0.2, 0.4]] },
+    { id: 'simple', label: '電子音' },
+    { id: 'off', label: 'なし' }
+  ];
+
   var snd = {
-    on: store.get('sound') !== false,
+    type: (function () {
+      var t = store.get('soundType');
+      if (SOUNDS.some(function (x) { return x.id === t; })) return t;
+      return store.get('sound') === false ? 'off' : 'kaya';  // 以前の「駒音 なし」を引き継ぐ
+    })(),
     ctx: null,
-    bufs: null,
+    bufs: {},
     // 最初のタップ・キー操作で音を出せる状態にする（ブラウザの自動再生制限のため）
     unlock: function () {
-      if (!snd.on) return;
+      if (snd.type === 'off') return;
       try {
         if (!snd.ctx) {
           var AC = window.AudioContext || window.webkitAudioContext;
           if (!AC) return;
           snd.ctx = new AC();
-          snd.bufs = [0, 1, 2].map(function (i) { return snd.make(i); });
         }
         if (snd.ctx.state === 'suspended') snd.ctx.resume();
       } catch (e) { snd.ctx = null; }
     },
-    // 「パチッ」: 高めの短い打撃音＋盤の低い響き。少しずつ変えた3種を用意して単調さを避ける
-    make: function (v) {
+    // 乱数の種を変えた3種を作り、毎回少しずつ違う音にする
+    buffers: function (id) {
+      if (!snd.bufs[id]) snd.bufs[id] = [0, 1, 2].map(function (v) {
+        return id === 'simple' ? snd.makeSimple(v) : snd.makeWood(SOUNDS.filter(function (x) { return x.id === id; })[0], v);
+      });
+      return snd.bufs[id];
+    },
+    rng: function (seed) {
+      return function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647 * 2 - 1; };
+    },
+    finish: function (buf) {
+      var d = buf.getChannelData(0), peak = 0, i;
+      for (i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+      if (peak > 0) for (i = 0; i < d.length; i++) d[i] *= 0.85 / peak;  // 音割れしないように揃える
+      var fade = Math.min(d.length, Math.floor(buf.sampleRate * 0.01));
+      for (i = 0; i < fade; i++) d[d.length - 1 - i] *= i / fade;           // 終わりのプツッを消す
+      return buf;
+    },
+    makeWood: function (spec, v) {
       var ctx = snd.ctx, rate = ctx.sampleRate;
-      var len = Math.floor(rate * 0.16);
+      var len = Math.floor(rate * spec.len);
       var buf = ctx.createBuffer(1, len, rate);
       var d = buf.getChannelData(0);
-      var seed = 12345 + v * 977;
-      function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647 * 2 - 1; }
-      var f1 = 1850 + v * 140, f2 = 3300 + v * 210, fLow = 190 - v * 12;
+      var rnd = snd.rng(4242 + v * 7919);
+      var detune = 1 + (v - 1) * 0.025;
+      var modes = spec.modes.map(function (m) {
+        return { w: 2 * Math.PI * m[0] * detune * (1 + rnd() * 0.01), tau: m[1], a: m[2] * (1 + rnd() * 0.12), ph: rnd() * Math.PI };
+      });
+      var cl = spec.click[0], ca = spec.click[1], hp = spec.hp;
       var lp = 0, prev = 0;
       for (var i = 0; i < len; i++) {
         var t = i / rate;
         var n = rnd();
-        lp += 0.55 * (n - lp);             // ノイズを少し丸める
-        var hi = lp - prev; prev = lp;     // 高域だけ残す
+        lp += hp * (n - lp);
+        var hi = n - lp; prev = hi;                         // 低い成分を削った打撃ノイズ
+        var x = hi * ca * Math.exp(-t / cl);
+        for (var k = 0; k < modes.length; k++) {
+          var m = modes[k];
+          x += m.a * Math.sin(m.w * t + m.ph) * Math.exp(-t / m.tau);
+        }
+        d[i] = x * Math.min(1, t / 0.0004);                  // ごく短い立ち上がり
+      }
+      return snd.finish(buf);
+    },
+    makeSimple: function (v) {                               // 最初に作った合成音
+      var ctx = snd.ctx, rate = ctx.sampleRate;
+      var len = Math.floor(rate * 0.16);
+      var buf = ctx.createBuffer(1, len, rate);
+      var d = buf.getChannelData(0);
+      var rnd = snd.rng(12345 + v * 977);
+      var f1 = 1850 + v * 140, f2 = 3300 + v * 210, fLow = 190 - v * 12;
+      var lp = 0, prev = 0;
+      for (var i = 0; i < len; i++) {
+        var t = i / rate;
+        lp += 0.55 * (rnd() - lp);
+        var hi = lp - prev; prev = lp;
         var click = hi * Math.exp(-t / 0.0045) * 1.6;
         var tone = (Math.sin(2 * Math.PI * f1 * t) * 0.55 + Math.sin(2 * Math.PI * f2 * t) * 0.3) * Math.exp(-t / 0.012);
         var body = Math.sin(2 * Math.PI * fLow * t) * Math.exp(-t / 0.035) * 0.75;
-        var attack = Math.min(1, t / 0.0006);
-        d[i] = (click + tone * 0.5 + body) * attack;
+        d[i] = (click + tone * 0.5 + body) * Math.min(1, t / 0.0006);
       }
-      var peak = 0;
-      for (var j = 0; j < len; j++) peak = Math.max(peak, Math.abs(d[j]));
-      if (peak > 0) for (var k = 0; k < len; k++) d[k] *= 0.85 / peak;  // 音割れしないように揃える
-      return buf;
+      return snd.finish(buf);
     },
     play: function () {
-      if (!snd.on || !snd.ctx || !snd.bufs) return;
+      if (snd.type === 'off' || !snd.ctx) return;
       try {
+        var list = snd.buffers(snd.type);
         var src = snd.ctx.createBufferSource();
-        src.buffer = snd.bufs[Math.floor(Math.random() * snd.bufs.length)];
-        src.playbackRate.value = 0.96 + Math.random() * 0.08;
+        src.buffer = list[Math.floor(Math.random() * list.length)];
+        src.playbackRate.value = 0.97 + Math.random() * 0.06;
         var g = snd.ctx.createGain();
         g.gain.value = 0.9;
         src.connect(g); g.connect(snd.ctx.destination);
         src.start();
       } catch (e) { /* 音が出なくても遊べる */ }
     },
-    toggle: function () {
-      snd.on = !snd.on;
-      store.set('sound', snd.on);
-      if (snd.on) { snd.unlock(); snd.play(); }
-      snd.label();
+    choose: function () {
+      var sel = $('selSound');
+      snd.type = sel.value;
+      store.set('soundType', snd.type);
+      if (snd.type !== 'off') { snd.unlock(); snd.play(); }  // 選んだ音を試しに鳴らす
     },
-    label: function () {
-      var b = $('btnSound');
-      if (!b) return;
-      b.textContent = snd.on ? '駒音 あり' : '駒音 なし';
-      b.setAttribute('aria-pressed', snd.on ? 'true' : 'false');
+    setup: function () {
+      var sel = $('selSound');
+      if (!sel) return;
+      sel.innerHTML = SOUNDS.map(function (x) {
+        return '<option value="' + x.id + '">駒音：' + x.label + '</option>';
+      }).join('');
+      sel.value = snd.type;
+      sel.addEventListener('change', snd.choose);
     }
   };
 
@@ -1044,8 +1103,7 @@
     $('btnAnsAuto').addEventListener('click', answerToggleAuto);
     $('btnAnsClose').addEventListener('click', closeAnswer);
     $('btnList').addEventListener('click', openDrawer);
-    if ($('btnSound')) $('btnSound').addEventListener('click', snd.toggle);
-    snd.label();
+    snd.setup();
     document.addEventListener('pointerdown', snd.unlock, true);
     document.addEventListener('keydown', snd.unlock, true);
     $('btnDrawerClose').addEventListener('click', closeDrawer);
