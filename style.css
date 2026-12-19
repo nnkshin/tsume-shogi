@@ -157,6 +157,7 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
 /* ---------- 見出し ---------- */
 
 .top {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -221,18 +222,26 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
   box-shadow: 0 0 0 3px var(--red-soft);
 }
 .btn-list, .btn-sound { flex: 0 0 auto; }
-select.btn-sound {
-  appearance: none;
-  -webkit-appearance: none;
-  color: inherit;
-  font-family: inherit;
-  padding-right: 28px;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: right 14px center, right 9px center;
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
-  background-color: var(--chip);
+.sound-wrap { flex: 0 0 auto; }  /* パネルは見出し行（.top）の右端にそろえる */
+.sound-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  width: min(300px, calc(100vw - 24px));
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .18);
 }
+.sound-panel[hidden] { display: none; }
+.sp-row { display: grid; grid-template-columns: 3em minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+.sp-row select { grid-column: 2 / 4; min-height: 44px; font: inherit; font-size: 16px; color: inherit; background: var(--chip); border: 1px solid var(--rule); border-radius: 5px; padding: 0 8px; min-width: 0; }
+.sp-row input[type=range] { width: 100%; min-height: 44px; accent-color: var(--red); }
+.sp-row output { min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------- 盤まわりの配置 ---------- */
 
