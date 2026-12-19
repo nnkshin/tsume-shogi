@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>詰将棋</title>
+<meta name="claude:search" content="ブラウザで遊べる詰将棋です。1手詰・3手詰・5手詰の問題と大道詰将棋（香歩問題）を、榧の木目の盤の上で解きます。駒をタップして移動先を選ぶだけで指せます。ヒントと解答の再生、解いた問題の記録が付いています。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@500;700;800&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="top">
+    <h1 class="title">詰将棋</h1>
+    <div class="prob" id="probLabel" aria-live="polite"></div>
+    <button type="button" class="btn btn-list" id="btnList" aria-haspopup="dialog">問題一覧</button>
+  </header>
+
+  <main class="table" id="table">
+
+    <section class="play" aria-label="盤面">
+      <div class="stand stand-gote" id="standGote">
+        <div class="stand-label">後手の持駒</div>
+        <details class="rest" id="goteRest">
+          <summary>残り全部</summary>
+          <div class="rest-detail" id="goteDetail"></div>
+        </details>
+      </div>
+
+      <div class="board" id="board">
+        <div class="files" id="files" aria-hidden="true"></div>
+        <div class="grid" id="grid" role="group" aria-label="将棋盤。矢印キーで升を移動できます"></div>
+        <div class="ranks" id="ranks" aria-hidden="true"></div>
+        <div class="seal" id="seal" hidden aria-hidden="true"><span>正解</span></div>
+      </div>
+
+      <div class="stand stand-sente" id="standSente">
+        <div class="stand-label">先手の持駒</div>
+        <div class="hand" id="senteHand"></div>
+        <div class="hand-empty" id="senteEmpty">なし</div>
+      </div>
+
+      <p class="source" id="source" hidden></p>
+    </section>
+
+    <section class="side" aria-label="操作と棋譜">
+      <div class="status" id="status">
+        <span class="remain" id="remain"></span>
+        <p class="msg" id="msg" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="controls" id="playBar" role="toolbar" aria-label="操作">
+        <button type="button" class="btn" id="btnUndo">1手戻る</button>
+        <button type="button" class="btn" id="btnReset">最初から</button>
+        <button type="button" class="btn" id="btnHint">ヒント</button>
+        <button type="button" class="btn wide" id="btnAnswer">解答を見る</button>
+        <button type="button" class="btn wide" id="btnNext">次の問題</button>
+      </div>
+
+      <div class="controls answer-bar" id="answerBar" role="toolbar" aria-label="解答の再生" hidden>
+        <button type="button" class="btn" id="btnAnsFirst">最初へ</button>
+        <button type="button" class="btn" id="btnAnsPrev">前へ</button>
+        <button type="button" class="btn primary" id="btnAnsNext">次へ</button>
+        <button type="button" class="btn wide" id="btnAnsAuto">自動再生</button>
+        <button type="button" class="btn wide" id="btnAnsClose">問題に戻る</button>
+      </div>
+
+      <div class="kifu">
+        <h2 class="kifu-title" id="kifuTitle">棋譜</h2>
+        <ol class="kifu-list" id="kifu" aria-labelledby="kifuTitle"></ol>
+        <p class="kifu-empty" id="kifuEmpty">まだ指していません</p>
+      </div>
+    </section>
+
+  </main>
+
+  <p class="fatal" id="fatal" hidden></p>
+
+  <div class="drawer" id="drawer" hidden>
+    <div class="drawer-back" id="drawerBack"></div>
+    <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+      <div class="drawer-head">
+        <h2 id="drawerTitle">問題一覧</h2>
+        <button type="button" class="btn" id="btnDrawerClose">閉じる</button>
+      </div>
+      <div class="tabs" id="tabs"></div>
+      <div class="tiles" id="tiles"></div>
+      <p class="legend"><span class="done-mark" aria-hidden="true">済</span> は解いた問題。下の点は難しさ（5段階）です。</p>
+    </div>
+  </div>
+
+</div>
+
+<script src="engine.js"></script>
+<script src="problems.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
