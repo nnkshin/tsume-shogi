@@ -765,10 +765,11 @@
   //   局面の真偽は探索の経路によらないので、置換表は呼び出しをまたいで使い回す。
   // ---------------------------------------------------------------------------
   //
-  //   無駄合ルール（SPEC.md 追加仕様 v2）:
-  //   既定（RULE=true）では、遠い1枚の飛び駒による王手に対して玉に隣接しない升へ持駒を打つ合駒のうち、
-  //   「王手駒で取って、取った駒を玉方の持駒に戻した局面が同じ残り手数以内に詰む」ものを無駄合として
-  //   応手から除く。{ strict: true } では従来どおり全ての合駒を数える。
+  //   無駄合ルール（SPEC.md 追加仕様 v3。v2 を置き換え）:
+  //   既定（RULE=true）では、1枚の飛び駒の離れた利きによる王手に対して、間の升（玉に隣接する升も含む）へ
+  //   持駒を打つ合駒のうち、「攻め方のどれかの駒で取り（成・不成問わず、取ったあと玉に王手がかかる取り方）、
+  //   取った駒を玉方の持駒に戻した局面が同じ残り手数以内に詰む」ものを無駄合として応手から除く。
+  //   移動合は常に有効。{ strict: true } では従来どおり全ての合駒を数える。
   //   無駄合の判定は残り手数 n に依存するが、「n 手以内に詰む」は n について単調なので
   //   ub/lb の置換表はそのまま使える。ub は常に「その手数以内に詰む」が成り立つ値だけを入れる
   //   （無駄合として除いた升があれば、その判定に使った詰み手数も ub の候補に含める）。
@@ -793,7 +794,7 @@
     st.h2 ^= ZH2[idx * 20 + n] ^ ZH2[idx * 20 + n + delta];
   }
 
-  // 手番側（玉方）が遠い1枚の飛び駒に王手されているとき、無駄合の候補になる升（玉に隣接しない合駒の升）
+  // 手番側（玉方）が1枚の飛び駒の離れた利きだけで王手されているとき、無駄合の候補になる升（間の升すべて）
   // 対象外なら null
   function farInterposeInfo(st) {
     var side = st.turn, ks = st.king[side];
@@ -801,33 +802,45 @@
     var ch = checkersOf(st, ks, side ^ 1);
     if (ch.length !== 1) return null;
     var bt = betweenSquares(ks, ch[0]);
-    if (bt.length < 2) return null;
+    if (bt.length < 1) return null;
     var far = new Uint8Array(81);
-    for (var i = 1; i < bt.length; i++) far[bt[i]] = 1;
-    return { checker: ch[0], adj: bt[0], far: far, squares: bt.slice(1) };
+    for (var i = 0; i < bt.length; i++) far[bt[i]] = 1;
+    return { checker: ch[0], far: far, squares: bt };
   }
+
+  // 無駄合判定の再帰で同じ局面に戻ってきたときの無限再帰よけ（通常は起こらない）
+  var uselessInProgress = new Set();
 
   // 合駒 m（持駒を打つ手、玉方手番の局面 st で合法）が残り d 手で無駄合か。
   // 無駄合なら「取って駒を戻した局面」の詰み手数の上界（≤ d）、無駄合でなければ -1。
-  // 戻した局面は打つ駒の種類によらない（王手駒が1升近づいただけ）ので、結果は升ごとに共通。
-  function uselessBound(st, m, d, checker) {
+  // 取ったあとの局面は打った駒の種類によらない（取った駒は玉方へ戻すので持駒も元どおり）ので、結果は升ごとに共通。
+  function uselessBound(st, m, d) {
     var defender = st.turn, attacker = defender ^ 1;
     var h1 = st.h1, h2 = st.h2, best = -1;
     make(st, m);
-    var caps = [];
-    pushBoardMove(attacker, checker, m.to, st.b[checker] & 15, st.b[m.to], caps);
-    for (var i = 0; i < caps.length; i++) {
+    var caps = [], mask = new Uint8Array(81);
+    mask[m.to] = 1;
+    genBoard(st, attacker, caps, mask);
+    for (var i = 0; i < caps.length && best < 0; i++) {
       var cap = caps[i];
-      if (st.king[attacker] >= 0 && !boardMoveSafe(st, cap)) continue;
+      if (cap.to !== m.to) continue; // genBoard は玉の手を絞らないので
       var g1 = st.h1, g2 = st.h2;
       make(st, cap);
-      handAdd(st, attacker * 8 + m.t, -1);
-      handAdd(st, defender * 8 + m.t, 1);
-      var r = andSearch(st, d);
-      handAdd(st, defender * 8 + m.t, -1);
-      handAdd(st, attacker * 8 + m.t, 1);
+      var own = st.king[attacker], dk = st.king[defender];
+      if ((own < 0 || !attacked(st, own, defender)) && dk >= 0 && attacked(st, dk, attacker)) {
+        handAdd(st, attacker * 8 + m.t, -1);
+        handAdd(st, defender * 8 + m.t, 1);
+        var key = st.h1 + ':' + st.h2;
+        if (!uselessInProgress.has(key)) {
+          uselessInProgress.add(key);
+          var r = andSearch(st, d);
+          uselessInProgress.delete(key);
+          if (r >= 0) best = r;
+        }
+        handAdd(st, defender * 8 + m.t, -1);
+        handAdd(st, attacker * 8 + m.t, 1);
+      }
       unmake(st, cap, g1, g2);
-      if (r >= 0 && (best < 0 || r < best)) best = r;
     }
     unmake(st, m, h1, h2);
     return best;
@@ -841,16 +854,15 @@
     var side = st.turn, i, m, tmp = [];
     genKingMoves(st, side, tmp);
     for (i = 0; i < tmp.length; i++) if (boardMoveSafe(st, tmp[i])) return true;
-    if (firstLegalDrop(st, side, info.adj)) return true; // 玉に隣接する合駒は常に有効
     tmp = [];
-    genBoard(st, side, tmp, maskOf(info.squares.concat([info.adj, info.checker])));
+    genBoard(st, side, tmp, maskOf(info.squares.concat([info.checker])));
     for (i = 0; i < tmp.length; i++) {
       m = tmp[i];
       if (m.t !== K && boardMoveSafe(st, m)) return true; // 取る手・移動合
     }
     for (i = 0; i < info.squares.length; i++) {
       m = firstLegalDrop(st, side, info.squares[i]);
-      if (m && uselessBound(st, m, d, info.checker) < 0) return true;
+      if (m && uselessBound(st, m, d) < 0) return true;
     }
     return false;
   }
@@ -986,7 +998,7 @@
       var m = moves[i], h1 = st.h1, h2 = st.h2;
       if (info && m.from < 0 && info.far[m.to]) {
         var u = useless[m.to];
-        if (u === undefined) u = useless[m.to] = uselessBound(st, m, d, info.checker);
+        if (u === undefined) u = useless[m.to] = uselessBound(st, m, d);
         if (u >= 0) { if (u > worst) worst = u; continue; } // 無駄合は応手に数えない
       }
       make(st, m);
@@ -1043,7 +1055,7 @@
       var m = moves[i], h1 = st.h1, h2 = st.h2;
       if (info && m.from < 0 && info.far[m.to]) {
         var u = useless[m.to];
-        if (u === undefined) u = useless[m.to] = uselessBound(st, m, n, info.checker);
+        if (u === undefined) u = useless[m.to] = uselessBound(st, m, n);
         if (u >= 0) continue;
       }
       make(st, m);
